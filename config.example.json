@@ -1,0 +1,19 @@
+{
+  "username": "",
+  "password": "",
+  "url": "https://uai.unipus.cn/sso/index.html?service=https%3A%2F%2Fucloud.unipus.cn%2Fhome",
+  "api_key": "",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-chat",
+  "max_tokens": 8192,
+  "temperature": 0.3,
+  "token_full": "",
+  "debug_mode": false,
+  "oral_enabled": true,
+  "vision_model": "",
+  "vision_api_key": "",
+  "vision_base_url": "",
+  "auto_review": true,
+  "review_target_rec": 95.0,
+  "review_target_other": 100.0
+}

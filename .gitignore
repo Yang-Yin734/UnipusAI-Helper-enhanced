@@ -1,0 +1,23 @@
+# ---- 个人配置与运行产物：绝不入库 ----
+config.json
+scores.json
+logs/
+tts_out/
+*.wav
+*.mp3
+*.mp4
+*.png
+!images/*.png
+*.log
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---- 编辑器/系统 ----
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
