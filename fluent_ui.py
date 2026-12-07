@@ -888,6 +888,9 @@ class FluentModernGUI(MSFluentWindow):
 
     def _on_select_undone(self):
         """只勾「必修 + 没做过 + 没过截止」的任务（选修和已截止的不勾）。"""
+        # 记住用户的选择意图：列表重排（勾「含已截止」、重扫、搜索）后
+        # 默认勾选规则要能复现同一套，否则低分任务会莫名其妙被取消勾选。
+        self._include_low = False
         picked = 0
         for item in self._tab_widget_items:
             tab = self._all_tabs[item["index"]]
@@ -910,6 +913,7 @@ class FluentModernGUI(MSFluentWindow):
 
     def _on_select_low(self):
         """追加勾选「必修 + 已完成但分数没达标」的任务，用于刷分。"""
+        self._include_low = True
         picked = 0
         skipped = 0
         for item in self._tab_widget_items:

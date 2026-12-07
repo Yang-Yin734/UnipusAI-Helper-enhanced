@@ -62,7 +62,7 @@ def duration(path):
     out = subprocess.run(
         [ffprobe, '-v', 'error', '-show_entries', 'format=duration',
          '-of', 'default=nw=1:nk=1', path],
-        capture_output=True, text=True)
+        capture_output=True, text=True, timeout=60)
     try:
         return float(out.stdout.strip())
     except ValueError:
@@ -89,7 +89,7 @@ def to_wav():
     ffmpeg = find_ffmpeg('ffmpeg')
     subprocess.run([ffmpeg, '-y', '-v', 'error', '-i', MP3,
                     '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', WAV],
-                   check=True)
+                   check=True, timeout=180)
 
 
 def main():

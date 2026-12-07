@@ -93,7 +93,7 @@ gui_log_queue = queue.Queue()
 
 DEBUG_MODE = False
 
-APP_VERSION = "3.9.23"
+APP_VERSION = "3.9.24"
 
 # 单个任务的硬超时（秒）。没有这个闸门时，页面卡住（已截止页、只在只读态、
 # 等候录音键永远不出现等）会让整个批量任务停在这一条上，用户看到的就是

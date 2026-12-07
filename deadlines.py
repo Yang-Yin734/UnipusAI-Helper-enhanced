@@ -159,16 +159,37 @@ def click_node(ws, idx, wait=6.0):
     return f'{r}{"" if moved else " (hash 未变化)"}'
 
 
+def is_expired(item, today=None):
+    """按日期实时判断是否已过截止。
+
+    缓存里的 `expired` 只是抓取那一刻的快照：Unit 3 是 11-06 抓的（deadline
+    2026-11-12，当时 false），到 11-14 就过期了，但缓存还写着 false —— 于是
+    主程序仍然把它当选中的任务一条条做，分数还不计入。这里一律按 deadline
+    日期重新算，只有拿不到日期时才退回缓存里的布尔值。
+    """
+    if not item:
+        return False
+    deadline = str(item.get('deadline') or '').strip()
+    if deadline:
+        return deadline < (today or time.strftime('%Y-%m-%d'))
+    return bool(item.get('expired'))
+
+
 def load():
-    """读缓存，超过 TTL 的条目仍返回（由调用方决定是否重探）。"""
+    """读缓存；返回前把每个单元的 expired 按当天日期重新判定。"""
     if not os.path.exists(CACHE):
         return {}
     try:
         with open(CACHE, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
     except Exception:
         return {}
+    for key, item in data.items():
+        if key.isdigit() and isinstance(item, dict):
+            item['expired'] = is_expired(item)
+    return data
 
 
 def save(data):

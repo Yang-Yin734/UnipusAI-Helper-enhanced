@@ -9,6 +9,21 @@ import urllib.request
 from typing import Optional, List
 
 
+def safe_input(prompt: str, default: str = '') -> str:
+    """非交互式运行（bat 重定向 / 计划任务 / 被父进程拉起）时不能卡在 input 上。
+
+    stdin 不是终端就直接返回 default —— 调用方的默认分支必须能安全继续。
+    """
+    import sys
+    try:
+        if sys.stdin is None or not sys.stdin.isatty():
+            print(prompt.rstrip() + '（非交互式运行，自动继续）')
+            return default
+        return input(prompt)
+    except (EOFError, OSError, KeyboardInterrupt):
+        return default
+
+
 class EnvironmentChecker:
     """环境检测器"""
 
@@ -143,7 +158,7 @@ class EnvironmentChecker:
             first_line = result.stdout.split('\n')[0]
             version = first_line.split()[2] if len(first_line.split()) > 2 else "未知版本"
             return version
-        except:
+        except Exception:
             return "未知版本"
 
     def _resolve_ffprobe_path(self, ffmpeg_path: str, prefer_path_lookup: bool = False) -> Optional[str]:
@@ -176,7 +191,7 @@ class EnvironmentChecker:
         print("   [5] 显示详细帮助后退出")
         print("   [Q] 退出程序")
 
-        choice = input("\n请输入选项 (1/2/3/4/5/Q): ").strip().upper()
+        choice = safe_input("\n请输入选项 (1/2/3/4/5/Q): ", "Q").strip().upper()
         return choice
 
     # ==================== 新增：FFmpeg 自动安装 ====================
@@ -259,11 +274,11 @@ class EnvironmentChecker:
             # 清理下载文件
             try:
                 os.remove(zip_path)
-            except:
+            except Exception:
                 pass
 
             print("\n  请重新运行本程序以加载新的环境变量")
-            input("按回车键退出...")
+            safe_input("按回车键退出...")
             return True
 
         except Exception as e:
@@ -293,7 +308,7 @@ class EnvironmentChecker:
             else:
                 print("    FFprobe 路径: 未检测到")
             print("\n  请重新运行本程序以加载新的环境变量")
-            input("按回车键退出...")
+            safe_input("按回车键退出...")
             return True
         except Exception as e:
             print(f"    添加失败: {e}")
@@ -313,7 +328,7 @@ class EnvironmentChecker:
 
         try:
             current_path, _ = winreg.QueryValueEx(key, "Path")
-        except:
+        except Exception:
             current_path = ""
 
         # 检查是否已存在
@@ -355,9 +370,9 @@ class EnvironmentChecker:
             urllib.request.urlretrieve(self.EDGE_DOWNLOAD_URL, installer_path)
             print(f"    下载完成")
             print("    启动安装程序...")
-            subprocess.Popen([installer_path], shell=True)
+            subprocess.Popen([installer_path], shell=True)  # 安装器是异步的，不等它
             print("\n  请完成 Edge 安装后，重新运行本程序")
-            input("按回车键退出...")
+            safe_input("按回车键退出...")
             return False
         except Exception as e:
             print(f"    下载失败: {e}")
@@ -369,7 +384,7 @@ class EnvironmentChecker:
         print("手动指定路径")
         print("-" * 60)
 
-        ffmpeg_path = input("ffmpeg.exe 路径（直接回车跳过）: ").strip()
+        ffmpeg_path = safe_input("ffmpeg.exe 路径（直接回车跳过）: ").strip()
         if ffmpeg_path and not os.path.exists(ffmpeg_path):
             print("    路径不存在")
             ffmpeg_path = None

@@ -38,6 +38,35 @@ CONTENT_URL = ('https://ucontent.unipus.cn/_explorationpc_default/pc.html'
                '#/course-v2:81540eec3002d99+ngce_vl_tg1_ucloud+2023_08'
                '/courseware/u2/u2g2/u2g9/u2g337')
 
+# 内容页的「起点」以前写死成上面那个 2-2 的 URL，于是每次导航失败、每次退回重试
+# 页面都会跳回 Unit 2 —— 用户看到的就是「脚本老是跳到 2.2」。改成记住最近一次
+# 成功打开过的题目页，退回时回到那里；没有记录才用默认入口。
+LAST_PAGE_FILE = os.path.join(HERE, 'logs', 'last_page.json')
+
+
+def content_url():
+    """退回内容页时优先用最近一次成功打开过的题目页。"""
+    try:
+        with open(LAST_PAGE_FILE, encoding='utf-8') as f:
+            url = (json.load(f) or {}).get('url') or ''
+        if 'ucontent.unipus.cn' in url and 'pc.html' in url:
+            return url
+    except Exception:
+        pass
+    return CONTENT_URL
+
+
+def remember_page(ws):
+    """记下当前内容页 URL，供下次导航失败退回时使用。"""
+    try:
+        url = ev(ws, 'return location.href') or ''
+        if 'ucontent.unipus.cn' in url and 'pc.html' in url:
+            os.makedirs(os.path.dirname(LAST_PAGE_FILE), exist_ok=True)
+            with open(LAST_PAGE_FILE, 'w', encoding='utf-8') as f:
+                json.dump({'url': url, 'at': time.time()}, f)
+    except Exception:
+        pass
+
 JS_CLICK_NODE = """
 var ns = document.querySelectorAll('.pc-slider-menu-node');
 var n = ns[%d];
@@ -91,6 +120,59 @@ JS_COUNTS = """
 return JSON.stringify({tabs: document.querySelectorAll('.pc-tab-view-container').length,
                        tasks: document.querySelectorAll('.pc-task').length,
                        nodes: document.querySelectorAll('.pc-slider-menu-node').length});
+"""
+
+# 主 tab 与子任务也必须直接调 React 的 props.onClick。
+# 页面把事件委托挂在 root 容器上，CDP 坐标点击一旦遇到滚动/重排/遮罩就会打空，
+# 结果就是「切不到 tab → 找不到子任务 → 整道必修被跳过」（用户报的「漏必修题」）。
+JS_TAB_CLICK = """
+var ts = document.querySelectorAll('.pc-tab-view-container');
+var node = ts[%d];
+if (!node) return JSON.stringify({ok: 0, why: 'no node'});
+function propsOf(el) {
+  var k = Object.keys(el).find(function (k) { return k.indexOf('__reactProps$') === 0; });
+  return k ? el[k] : null;
+}
+function fire(el, tag) {
+  var p = propsOf(el);
+  if (p && typeof p.onClick === 'function') {
+    p.onClick({preventDefault: function () {}, stopPropagation: function () {}, nativeEvent: {}});
+    return tag;
+  }
+  return null;
+}
+var hit = fire(node, 'self');
+if (!hit) {
+  var up = node.parentElement, lv = 0;
+  while (up && lv < 6 && !hit) { hit = fire(up, 'parent' + (lv + 1)); up = up.parentElement; lv++; }
+}
+return JSON.stringify({ok: hit ? 1 : 0, via: hit || 'none',
+                       text: (node.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 24)});
+"""
+
+JS_TASK_CLICK = """
+var ts = document.querySelectorAll('.pc-task');
+var node = ts[%d];
+if (!node) return JSON.stringify({ok: 0, why: 'no node'});
+function propsOf(el) {
+  var k = Object.keys(el).find(function (k) { return k.indexOf('__reactProps$') === 0; });
+  return k ? el[k] : null;
+}
+function fire(el, tag) {
+  var p = propsOf(el);
+  if (p && typeof p.onClick === 'function') {
+    p.onClick({preventDefault: function () {}, stopPropagation: function () {}, nativeEvent: {}});
+    return tag;
+  }
+  return null;
+}
+var hit = fire(node, 'self');
+if (!hit) {
+  var up = node.parentElement, lv = 0;
+  while (up && lv < 6 && !hit) { hit = fire(up, 'parent' + (lv + 1)); up = up.parentElement; lv++; }
+}
+return JSON.stringify({ok: hit ? 1 : 0, via: hit || 'none',
+                       text: (node.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 24)});
 """
 
 
@@ -191,6 +273,33 @@ return JSON.stringify({ok: false, via: 'rect',
 """
 
 
+JS_SECTION_SCROLL = """
+var want = __WANT__;
+var nodes = document.querySelectorAll('.pc-slider-menu-node');
+for (var i = 0; i < nodes.length; i++) {
+  var t = (nodes[i].innerText || '').replace(/\\s+/g, ' ').trim();
+  if (t.indexOf(want) === 0) { nodes[i].scrollIntoView({block: 'center'}); return 1; }
+}
+return 0;
+"""
+
+JS_SECTION_RECT = """
+var want = __WANT__;
+var nodes = document.querySelectorAll('.pc-slider-menu-node');
+var hit = null;
+for (var i = 0; i < nodes.length; i++) {
+  var t = (nodes[i].innerText || '').replace(/\\s+/g, ' ').trim();
+  if (t.indexOf(want) === 0) { hit = nodes[i]; break; }
+}
+if (!hit) return JSON.stringify({err: 'not found'});
+if (hit.querySelector('.pc-menu-micro-lock')) return JSON.stringify({err: 'locked'});
+hit.scrollIntoView({block: 'center'});
+var r = hit.getBoundingClientRect();
+return JSON.stringify({ok: 1, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2),
+                       text: (hit.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 26)});
+"""
+
+
 def hash_unit(h):
     """取 hash 里的单元号：`.../courseware/u2/u2g2/u2g9/u2g337` -> 2"""
     m = re.search(r'/courseware/u(\d+)/', h or '')
@@ -219,9 +328,10 @@ def goto(ws, section, name, retry=True):
     except Exception:
         nodes = 0
     if not nodes:
-        print('   目录树未渲染，先退回内容页起点')
+        back = content_url()
+        print('   目录树未渲染，退回最近的内容页（%s）' % back.split('/courseware/')[-1][:24])
         try:
-            ev(ws, "location.href = %r; return 1" % CONTENT_URL)
+            ev(ws, "location.href = %r; return 1" % back)
         except Exception:
             pass
         time.sleep(12)
@@ -234,11 +344,43 @@ def goto(ws, section, name, retry=True):
     # CDP 合成点击和 element.click() 都点不动（实测连点 6 次 hash 一动不动，
     # 脚本就永远卡在「想要 Unit 3 却停在 Unit 2」）。
     def _click_node():
+        """先滚动+坐标点击，不行再走 React onClick。
+
+        2026-11-25：只用 React onClick 时，遇到懒渲染 / 虚拟列表节点会点不动
+        （实测「想要 Unit 5 却停在 Unit 2」连点三次）。坐标点击也不是万能，
+        两者都试一遍才稳。
+        """
+        try:
+            # 滚动是平滑动画：滚完再取坐标，否则拿到的是动画中途的位置，
+            # 点下去必然打空（「想要 Unit 5 却停在 Unit 2」的另一半原因）。
+            ev(ws, JS_SECTION_SCROLL.replace('__WANT__', json.dumps(str(section).strip())))
+            time.sleep(0.8)
+            rect = json.loads(ev(ws, JS_SECTION_RECT.replace(
+                '__WANT__', json.dumps(str(section).strip()))) or '{}')
+        except Exception as exc:
+            rect = {'err': 'js error %s' % str(exc)[:60]}
+        if rect.get('err') == 'locked':
+            return {'err': 'locked'}
+        if rect.get('err'):
+            return {'err': rect['err']}
+        before = ev(ws, 'return location.hash')
+        tap(ws, rect['x'], rect['y'])
+        time.sleep(4)
+        if ev(ws, 'return location.hash') != before:
+            return {'ok': True, 'via': 'tap'}
         js = JS_CLICK_SECTION.replace('__WANT__', json.dumps(str(section).strip()))
         try:
-            return json.loads(ev(ws, js) or '{}')
+            res = json.loads(ev(ws, js) or '{}')
         except Exception as exc:
             return {'err': 'js error %s' % str(exc)[:60]}
+        time.sleep(3)
+        if ev(ws, 'return location.hash') != before:
+            res['ok'] = True
+            res['via'] = 'react'
+            return res
+        res['ok'] = False
+        res['via'] = 'nochange'
+        return res
 
     info = _click_node()
     if not info.get('ok') and info.get('via') == 'rect' and 'x' in info:
@@ -261,7 +403,7 @@ def goto(ws, section, name, retry=True):
             demo_rec.dismiss(ws)
             if n >= 2:
                 try:
-                    ev(ws, "location.href = %r; return 1" % CONTENT_URL)
+                    ev(ws, "location.href = %r; return 1" % content_url())
                 except Exception:
                     pass
                 time.sleep(11)
@@ -278,17 +420,38 @@ def goto(ws, section, name, retry=True):
     # 整段硬上限：以前 5 个 tab × 2 轮 × (4 秒点击 + 25 秒等渲染) 能干到四五分钟，
     # 用户看到的就是「脚本卡死」。现在每个 tab 最多等 10 秒，总量再兜一道 150 秒。
     deadline = time.time() + 150
+    tabs_all = []
     for ti in range(max(1, counts['tabs'])):
+        try:
+            t = json.loads(ev(ws, JS_TAB % ti) or 'null')
+        except Exception:
+            t = None
+        if t:
+            t['idx'] = ti
+            tabs_all.append(t)
+    # 先试「tab 名与任务名完全一致」的那个：否则 5-8 的「Passage」会先命中
+    # 排在前面的「Passage speaking」，跑到错的题上。
+    order = [t['idx'] for t in tabs_all
+             if t['text'].strip().lower() == target]
+    order += [t['idx'] for t in tabs_all if t['idx'] not in order]
+    tab_map = {t['idx']: t for t in tabs_all}
+    for ti in order:
         if time.time() > deadline:
             print('   子任务搜索超时（150 秒），放弃本题')
             break
-        try:
-            tab = json.loads(ev(ws, JS_TAB % ti) or 'null')
-        except Exception:
-            tab = None
+        tab = tab_map.get(ti)
         if not tab:
             continue
-        tap(ws, tab['x'], tab['y'])
+        clicked = False
+        try:
+            res = json.loads(ev(ws, JS_TAB_CLICK % ti) or 'null')
+            clicked = bool(res and res.get('ok'))
+            if clicked:
+                print('    切主 tab[%d] %s（React onClick）' % (ti, res.get('text', '')[:18]))
+        except Exception:
+            clicked = False
+        if not clicked:
+            tap(ws, tab['x'], tab['y'])
         time.sleep(2)
         demo_rec.dismiss(ws)
         tasks = wait_counts(ws, 'tasks', timeout=10)
@@ -299,6 +462,7 @@ def goto(ws, section, name, retry=True):
             except Exception:
                 item = None
             if item and item.get('text'):
+                item['idx'] = si
                 items.append(item)
         pick = None
         for item in items:
@@ -330,15 +494,26 @@ def goto(ws, section, name, retry=True):
             if not items and target and target in tab['text'].strip().lower():
                 cur = hash_unit(ev(ws, 'return location.hash'))
                 if want_unit is None or cur == want_unit:
+                    remember_page(ws)
                     return True, 'tab=%s（无子任务）' % tab['text'][:24]
             continue
-        tap(ws, pick['x'], pick['y'])
+        sub_clicked = False
+        try:
+            res = json.loads(ev(ws, JS_TASK_CLICK % pick.get('idx', 0)) or 'null')
+            sub_clicked = bool(res and res.get('ok'))
+            if sub_clicked:
+                print('    切子任务 %s（React onClick）' % res.get('text', '')[:18])
+        except Exception:
+            sub_clicked = False
+        if not sub_clicked:
+            tap(ws, pick['x'], pick['y'])
         time.sleep(5)
         demo_rec.dismiss(ws)
         cur = hash_unit(ev(ws, 'return location.hash'))
         if want_unit is not None and cur != want_unit:
             return False, ('点开子任务后跑出 Unit %d（现在 Unit %s）'
                            % (want_unit, cur))
+        remember_page(ws)
         return True, 'tab=%s sub=%s' % (tab['text'][:20], pick['text'][:24])
     return False, '未找到子任务「%s」' % target
 

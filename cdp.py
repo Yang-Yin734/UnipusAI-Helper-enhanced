@@ -135,6 +135,17 @@ def cmd_start(url=None):
         '--disable-blink-features=AutomationControlled',
         '--no-first-run', '--no-default-browser-check',
         '--window-size=1500,1000',
+        # 把窗口挪到主屏之外：脚本要自己跑一两个小时，不能一直压在用户前台。
+        # 屏幕坐标允许负值，Chromium 会照常渲染（不是最小化，所以页面不会被节流）。
+        # 注意：离屏窗口默认拿不到录音权限的采集——实测把窗口挪到 -2200 之后
+        # `navigator.mediaDevices.getUserMedia` 完全不会被调用，点录音键毫无反应、
+        # 回放 0 秒。只关 CalculateNativeWinOcclusion 不够，必须同时关掉
+        # 浏览器级后台/遮挡节流，Chromium 才允许离屏窗口继续做媒体采集。
+        '--window-position=-2200,0',
+        '--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+        '--disable-background-timer-throttling',
         '--use-fake-device-for-media-stream',
         '--use-fake-ui-for-media-stream',
     ]

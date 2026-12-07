@@ -218,7 +218,12 @@ def main():
             print(f'  连接健康检查跳过: {str(exc)[:70]}')
     drv = attach()
     if 'resource-detail' not in drv.current_url:
-        drv.get(RECORD_URL)
+        try:
+            drv.get(RECORD_URL)
+        except Exception as exc:
+            print(f'  打开学习记录页失败: {type(exc).__name__}: {str(exc)[:90]}')
+            print('  建议先重启 Edge（cdp.py stop && cdp.py start）再重试')
+            return 2
         time.sleep(6)
     # 页面刚导航完时 tab 栏还没渲染，JS_OPEN_RECORD 会返回 miss，
     # 以前直接 return 1 就白跑。这里先等 tab 出现再点，点完等表格；
